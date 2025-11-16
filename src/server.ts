@@ -6,6 +6,8 @@ import bcrypt from "bcrypt";
 import { setupWebSocket } from "./utils/websocket";
 import config from "./config";
 import { startCampaignStatusUpdater } from "./corn/campaignStatusUpdater";
+import 'dotenv/config';
+
 // import cron from "node-cron";
 // import axios from "axios";
 const port = 3000;
