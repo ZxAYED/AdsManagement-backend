@@ -8,6 +8,7 @@ import config from "./config";
 import { startCampaignStatusUpdater } from "./corn/campaignStatusUpdater";
 import 'dotenv/config';
 
+
 // import cron from "node-cron";
 // import axios from "axios";
 const port = 3000;
@@ -64,3 +65,4 @@ main().catch((err) => {
   console.error("❌ Server failed to start:", err);
   process.exit(1);
 });
+
