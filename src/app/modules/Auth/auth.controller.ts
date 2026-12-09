@@ -8,9 +8,7 @@ import fs from "fs";
 import AppError from "../../Errors/AppError";
 const createUser: RequestHandler = catchAsync(async (req, res) => {
   const parseData = JSON.parse(req.body.data);
-  console.log("🚀 ~ parseData:", parseData);
   const file = req.file;
-  console.log("🚀 ~ file:", file);
 
   if (file) {
     const ImageName = `Image-${Date.now()}`;
@@ -25,7 +23,6 @@ const createUser: RequestHandler = catchAsync(async (req, res) => {
     throw new AppError(400, "Image is required");
   }
 
-  console.log(parseData);
 
   const result = await UserService.createUser(parseData);
 
@@ -93,7 +90,6 @@ const loginUser: RequestHandler = catchAsync(async (req, res) => {
 
 const refreshToken: RequestHandler = catchAsync(async (req, res) => {
   const refreshToken = req.cookies.refreshToken;
-  console.log({ refreshToken });
 
   const result = await UserService.refreshAccessToken(refreshToken);
 
