@@ -10,3 +10,24 @@ temp_interactive_push.bat
 branch_structure.json
 config.bat
 /.env
+
+# Local secrets and artifacts
+.env
+.env.*
+!.env.example
+.npmrc.local
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+credentials.json
+service-account*.json
+node_modules/
+*.log
+*.tmp
+.idea/
+*.tar
+*.tgz
+*.zip
+final-source-security-audit/

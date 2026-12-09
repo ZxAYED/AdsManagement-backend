@@ -52,9 +52,7 @@ const getSingleUser = catchAsync(async (req, res) => {
 
 const updateProfile = catchAsync(async (req: Request & { user?: any }, res) => {
   const parseData = JSON.parse(req.body.data);
-  console.log("🚀 ~ parseData:", parseData);
   const file = req.file;
-  console.log("🚀 ~ file:", file);
 
   if (file && file !== undefined) {
     const findUser = await UserDataServices.getSingleUser(req.user.id);
