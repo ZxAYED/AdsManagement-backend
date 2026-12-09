@@ -59,17 +59,21 @@ export const setupWebSocket = (server: any, jwtSecret: string) => {
         // Check if the message is a request for message history
         if (msg.type === "fetch_history") {
           const { receiverId, cursor, limit = 50 } = msg;
-          const where = {
-            OR: [
-              { senderId: ws.userId, receiverId },
-              { senderId: receiverId, receiverId: ws.userId },
+          const where: Prisma.MessageWhereInput = {
+            AND: [
+              {
+                OR: [
+                  { senderId: ws.userId, receiverId },
+                  { senderId: receiverId, receiverId: ws.userId },
+                ],
+              },
+              ...(cursor ? [{
+                OR: [
+                  { createdAt: { lt: cursor.createdAt } },
+                  { AND: [{ createdAt: cursor.createdAt }, { id: { lt: cursor.id } }] },
+                ],
+              }] : []),
             ],
-            ...(cursor && {
-              OR: [
-                { createdAt: { lt: cursor.createdAt } },
-                { AND: [{ createdAt: cursor.createdAt }, { id: { lt: cursor.id } }] },
-              ],
-            }),
           };
 
           const items = await prisma.message.findMany({
