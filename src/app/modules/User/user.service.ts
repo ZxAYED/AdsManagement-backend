@@ -180,7 +180,7 @@ const getSingleUser = async (id: string) => {
   return isUserFind;
 };
 
-type UpdateUser = { first_name: string; last_name: string; phone: string };
+type UpdateUser = { first_name: string; last_name: string; phone: string; image: string };
 
 const updateProfile = async (userId: string, data: Partial<UpdateUser>) => {
   const isUserFind = await prisma.user.findFirst({
@@ -193,7 +193,8 @@ const updateProfile = async (userId: string, data: Partial<UpdateUser>) => {
 
   const result = await prisma.user.update({
     where: { id: userId },
-    data,
+    data: { first_name: data.first_name, last_name: data.last_name, phone: data.phone, image: data.image },
+    select: { id: true, email: true, first_name: true, last_name: true, phone: true, image: true },
   });
   return result;
 };
