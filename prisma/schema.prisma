@@ -28,6 +28,12 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  pendingEmail            String?
+  emailChangeDigest      String?
+  emailChangeExpiresAt   DateTime?
+  emailChangeRequestedAt DateTime?
+
+  sessionVersion   Int               @default(0)
   status           USER_STATUS       @default(active)
   Banner           Banner[]
   sentMessages     Message[]         @relation("SentMessages")

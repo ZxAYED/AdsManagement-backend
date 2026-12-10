@@ -9,7 +9,7 @@ const router = express.Router();
 
 router.get(
   "/all-users",
-  RoleValidation(USER_ROLE.admin, USER_ROLE.customer),
+  RoleValidation(USER_ROLE.admin),
   UserDataController.getAllUsers
 );
 router.get(
@@ -32,8 +32,8 @@ router.get(
 
 router.patch(
   "/update-profile",
-  upload.single("file"),
   RoleValidation(USER_ROLE.customer, USER_ROLE.admin),
+  upload.single("file"),
   UserDataController.updateProfile
 );
 
