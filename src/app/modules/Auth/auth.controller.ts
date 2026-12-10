@@ -84,7 +84,7 @@ const loginUser: RequestHandler = catchAsync(async (req, res) => {
     statusCode: status.OK,
     success: true,
     message: "User Login Successfuly.",
-    data: result,
+    data: others,
   });
 });
 
@@ -122,7 +122,15 @@ const resetPassword: RequestHandler = catchAsync(async (req, res) => {
   });
 });
 
+const logoutAll: RequestHandler = catchAsync(async (req: Request & { user?: { id: string } }, res) => {
+  if (!req.user) throw new AppError(status.UNAUTHORIZED, "Unauthorized access!");
+  await UserService.revokeSessions(req.user.id);
+  res.clearCookie("refreshToken", { httpOnly: true, secure: process.env.NODE_ENV === "production" });
+  res.status(status.NO_CONTENT).end();
+});
+
 export const UserController = {
+  logoutAll,
   createUser,
   loginUser,
   refreshToken,

@@ -4,6 +4,8 @@ import status from "http-status";
 import { Secret } from "jsonwebtoken";
 import config from "../../../config";
 import { jwtHelpers } from "../../../helpers/jwtHelpers";
+import { loadAccountSession } from "../../../helpers/accountSession";
+import { isActiveAccount } from "../../../helpers/accountSessionPolicy";
 import prisma from "../../../shared/prisma";
 import { sendOtpEmail } from "../../../utils/sendOtpEmail";
 import { sendPasswordResetOtp } from "../../../utils/sendResetPasswordOtp";
@@ -29,7 +31,13 @@ const createUser = async (payload: User) => {
 
   // Step 4: Prepare user data
   const userData = {
-    ...payload,
+    first_name: payload.first_name,
+    last_name: payload.last_name,
+    email: payload.email,
+    phone: payload.phone,
+    image: payload.image,
+    organisation_name: payload.organisation_name,
+    organisation_role: payload.organisation_role,
     password: hashPassword,
     otp,
     otp_expires_at: otpExpiresAt,
@@ -144,6 +152,10 @@ const loginUser = async (payload: { email: string; password: string }) => {
     );
   }
 
+  if (!isActiveAccount(user)) {
+    throw new AppError(status.UNAUTHORIZED, "Account is unavailable");
+  }
+
   // Step 3: Verify password
   const isCorrectPassword = await bcrypt.compare(
     payload.password,
@@ -157,6 +169,7 @@ const loginUser = async (payload: { email: string; password: string }) => {
   const accessToken = jwtHelpers.generateToken(
     {
       id: user.id,
+      sessionVersion: user.sessionVersion,
       email: user.email,
       image: user.image,
       first_name: user.first_name,
@@ -173,7 +186,7 @@ const loginUser = async (payload: { email: string; password: string }) => {
   );
 
   const refreshToken = jwtHelpers.generateToken(
-    { email: user.email },
+    { id: user.id, sessionVersion: user.sessionVersion },
     config.jwt.refresh_token_secret as Secret,
     config.jwt.refresh_token_expires_in as string,
   );
@@ -199,25 +212,13 @@ const loginUser = async (payload: { email: string; password: string }) => {
 
 const refreshAccessToken = async (token: string) => {
   try {
-    // validate refresh token
-    const decoded = jwtHelpers.verifyToken(
-      token,
-      config.jwt.refresh_token_secret as Secret,
-    );
-
-    const { email } = decoded;
-
-    const user = await prisma.user.findFirst({
-      where: { email },
-    });
-
-    if (!user) {
-      throw new AppError(status.NOT_FOUND, "User not found");
-    }
+    const user = await loadAccountSession(token, config.jwt.refresh_token_secret as Secret);
+    if (!user) throw new AppError(status.UNAUTHORIZED, "Invalid refresh token");
 
     const accessToken = jwtHelpers.generateToken(
       {
         id: user.id,
+        sessionVersion: user.sessionVersion,
         email: user.email,
         first_name: user.first_name,
         last_name: user.last_name,
@@ -339,7 +340,12 @@ const resetPassword = async (
   return { message: "Password has been reset successfully" };
 };
 
+const revokeSessions = async (id: string) => {
+  await prisma.user.update({ where: { id }, data: { sessionVersion: { increment: 1 } } });
+};
+
 export const UserService = {
+  revokeSessions,
   createUser,
   loginUser,
   resendOtp,

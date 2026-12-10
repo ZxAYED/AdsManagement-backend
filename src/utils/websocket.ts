@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { IncomingMessage } from "http";
-import jwt from "jsonwebtoken";
+import { loadAccountSession } from "../helpers/accountSession";
+import { hasAllowedRole } from "../helpers/accountSessionPolicy";
 import WebSocket, { WebSocketServer } from "ws";
 import prisma from "../shared/prisma";
 
@@ -15,42 +16,37 @@ const onlineUsers = new Map<string, AuthenticatedWebSocket>();
 export const setupWebSocket = (server: any, jwtSecret: string) => {
   const wss = new WebSocketServer({ server });
 
-  wss.on("connection", (ws: AuthenticatedWebSocket, req: IncomingMessage) => {
-    const protocol = (req.socket as any).encrypted ? "https" : "http";
-    const url = new URL(req.url!, `${protocol}://${req.headers.host}`);
-
-    const token = url.searchParams.get("token");
-
-    try {
-      if (!token) {
-        ws.close(1008, "Token missing");
-        return;
+  const verifySocket = new WeakMap<AuthenticatedWebSocket, () => ReturnType<typeof loadAccountSession>>();
+  wss.on("connection", async (ws: AuthenticatedWebSocket, req: IncomingMessage) => {
+    const verify = async () => {
+      try {
+        const url = new URL(req.url ?? "/", "http://localhost");
+        const token = url.searchParams.get("token");
+        if (token) {
+          const account = await loadAccountSession(token, jwtSecret);
+          if (account && hasAllowedRole(account, ["admin", "customer"])) return account;
+        }
+      } catch {
+        // Verification or account lookup failure denies the socket.
       }
-
-      const decoded = jwt.verify(token, jwtSecret) as any;
-
-      ws.userId = decoded.id;
-      ws.name = decoded.first_name + " " + decoded.last_name;
-
-      if (!ws.userId) {
-        ws.close(1008, "Invalid token");
-        return;
-      }
-
-      onlineUsers.set(ws.userId, ws);
-    } catch (err) {
-
       ws.close(1008, "Authentication failed");
-      return;
-    }
+      return null;
+    };
+    const account = await verify();
+    if (!account || ws.readyState !== WebSocket.OPEN) return;
+
+    ws.userId = account.id;
+    ws.name = account.first_name + " " + account.last_name;
+    verifySocket.set(ws, verify);
+    onlineUsers.set(account.id, ws);
 
     ws.on("close", () => {
-      if (ws.userId) {
-        onlineUsers.delete(ws.userId);
-      }
+      if (onlineUsers.get(account.id) === ws) onlineUsers.delete(account.id);
     });
 
     ws.on("message", async (data) => {
+      const currentAccount = await verify();
+      if (!currentAccount || currentAccount.id !== account.id || ws.readyState !== WebSocket.OPEN) return;
       try {
         const msg = JSON.parse(data.toString());
 
@@ -63,8 +59,8 @@ export const setupWebSocket = (server: any, jwtSecret: string) => {
             AND: [
               {
                 OR: [
-                  { senderId: ws.userId, receiverId },
-                  { senderId: receiverId, receiverId: ws.userId },
+                  { senderId: currentAccount.id, receiverId },
+                  { senderId: receiverId, receiverId: currentAccount.id },
                 ],
               },
               ...(cursor ? [{
@@ -82,7 +78,8 @@ export const setupWebSocket = (server: any, jwtSecret: string) => {
             take: limit + 1,
           });
 
-          ws.send(JSON.stringify({ type: "fetch_history", data: items }));
+          if (await verify()) ws.send(JSON.stringify({ type: "fetch_history", data: items }));
+          return;
         }
 
         // if (msg.type === "fetch_chatList") {
@@ -203,7 +200,7 @@ export const setupWebSocket = (server: any, jwtSecret: string) => {
         // }
 
         const messagePayload: any = {
-          senderId: ws.userId,
+          senderId: currentAccount.id,
           receiverId: msg.receiverId,
           text: msg.text,
         };
@@ -219,14 +216,16 @@ export const setupWebSocket = (server: any, jwtSecret: string) => {
           data: messagePayload,
           include: {
 
-            sender: true,
-            receiver: true,
+            sender: { select: { id: true, first_name: true, last_name: true, image: true, role: true } },
+            receiver: { select: { id: true, first_name: true, last_name: true, image: true, role: true } },
           },
         });
 
         // If the receiver is online, send the new message + notification in real-time
         const receiverSocket = onlineUsers.get(msg.receiverId);
-        if (receiverSocket && receiverSocket.readyState === WebSocket.OPEN) {
+        if (receiverSocket && receiverSocket.readyState === WebSocket.OPEN &&
+            (await verifySocket.get(receiverSocket)?.())?.id === msg.receiverId &&
+            receiverSocket.readyState === WebSocket.OPEN) {
           receiverSocket.send(
             JSON.stringify({
               type: "new_message",
@@ -244,22 +243,17 @@ export const setupWebSocket = (server: any, jwtSecret: string) => {
 
           });
 
-          receiverSocket.send(
-            JSON.stringify({
-              type: "new_notification",
-              data: res,
-            }),
-          );
+          if ((await verifySocket.get(receiverSocket)?.())?.id === msg.receiverId &&
+              receiverSocket.readyState === WebSocket.OPEN) {
+            receiverSocket.send(JSON.stringify({ type: "new_notification", data: res }));
+          }
         }
 
         // Create a notification for the receiver
 
-        ws.send(
-          JSON.stringify({
-            type: "message_sent",
-            data: savedMessage,
-          }),
-        );
+        if (await verify()) {
+          ws.send(JSON.stringify({ type: "message_sent", data: savedMessage }));
+        }
       } catch (error: any) {
         if (error instanceof SyntaxError) {
           console.error("JSON Parsing Error:", error.message);
@@ -307,7 +301,7 @@ export const setupWebSocket = (server: any, jwtSecret: string) => {
         } else {
           // General error handling
           console.error("Unexpected error:", error);
-          ws.send(JSON.stringify({ error: "Internal server error", fullError: error }));
+          ws.send(JSON.stringify({ error: "Internal server error" }));
         }
       }
     });
